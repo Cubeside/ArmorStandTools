@@ -1,10 +1,15 @@
 package de.iani.ast;
 
 import de.iani.ast.PlayerArmorStandEditData.EditState;
+import de.iani.ast.events.PlayerStartEditingArmorStandEvent;
+import io.papermc.paper.entity.Leashable;
+import java.util.List;
 import java.util.UUID;
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -51,14 +56,63 @@ public class ArmorStandListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onArmorStandInteract(PlayerInteractAtEntityEvent event) {
         Entity e = event.getRightClicked();
-        if (e instanceof ArmorStand) {
-            ArmorStand armorStand = (ArmorStand) e;
+        if (e instanceof ArmorStand armorStand) {
+            if (handleLeashes(event.getPlayer(), armorStand, event.getHand())) {
+                event.setCancelled(true);
+                return;
+            }
+
             if (event.getPlayer().isSneaking()) {
                 if (plugin.startEditing(event.getPlayer(), armorStand)) {
                     event.setCancelled(true);
                 }
             }
         }
+    }
+
+    public static List<Leashable> getNearbyLeashedEntities(Player player) {
+        return player.getLocation().getNearbyEntitiesByType(Leashable.class, 33.0,
+                entity -> entity.isLeashed() && entity.getLeashHolder().equals(player))
+                .stream().toList();
+    }
+
+    private boolean handleLeashes(Player player, ArmorStand armorStand, EquipmentSlot hand) {
+        List<Leashable> currentlyLeashed = getNearbyLeashedEntities(player);
+        if (!currentlyLeashed.isEmpty()) {
+            if (!new PlayerStartEditingArmorStandEvent(player, armorStand).callEvent()) {
+                return false;
+            }
+            for (Leashable entity : currentlyLeashed) {
+                double maxDistance = entity.getType() == EntityType.HAPPY_GHAST ? 16 : 12;
+                if (entity.getBoundingBox().getCenter().distanceSquared(armorStand.getBoundingBox().getCenter()) > maxDistance * maxDistance) {
+                    continue;
+                }
+
+                entity.setLeashHolder(armorStand);
+            }
+            return true;
+        }
+        PlayerInventory inventory = player.getInventory();
+        ItemStack item = hand == EquipmentSlot.HAND ? inventory.getItemInMainHand() : inventory.getItemInOffHand();
+        if (item.getType() == Material.LEAD && !armorStand.isLeashed()) {
+            if (armorStand.setLeashHolder(player)) {
+                consumeLead(player, hand, item);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void consumeLead(Player player, EquipmentSlot hand, ItemStack lead) {
+        if (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE) {
+            return;
+        }
+        ItemStack remaining = new ItemStack(Material.AIR);
+        if (lead.getAmount() > 1) {
+            remaining = lead.clone();
+            remaining.setAmount(lead.getAmount() - 1);
+        }
+        player.getInventory().setItem(hand, remaining);
     }
 
     @EventHandler(ignoreCancelled = true)
