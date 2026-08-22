@@ -3,6 +3,7 @@ package de.iani.ast;
 import com.google.common.base.Objects;
 import de.iani.ast.events.PlayerStartEditingArmorStandEvent;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.UUID;
 import org.bukkit.Material;
 import org.bukkit.entity.ArmorStand;
@@ -13,10 +14,12 @@ import org.bukkit.plugin.java.JavaPlugin;
 public class ArmorStandTools extends JavaPlugin {
 
     private HashMap<UUID, PlayerArmorStandEditData> armorStandEdits;
+    private HashSet<UUID> possiblyActiveLeashes;
 
     @Override
     public void onEnable() {
         armorStandEdits = new HashMap<>();
+        possiblyActiveLeashes = new HashSet<>();
         getServer().getPluginManager().registerEvents(new ArmorStandListener(this), this);
 
         if (getServer().getPluginManager().getPlugin("WorldGuard") != null) {
@@ -58,5 +61,17 @@ public class ArmorStandTools extends JavaPlugin {
             stack2 = null;
         }
         return Objects.equal(stack1, stack2);
+    }
+
+    public boolean hasPossiblyActiveLeashes(Player player) {
+        return possiblyActiveLeashes.contains(player.getUniqueId());
+    }
+
+    public void setHasPossiblyActiveLeashes(Player player, boolean has) {
+        if (has) {
+            possiblyActiveLeashes.add(player.getUniqueId());
+        } else {
+            possiblyActiveLeashes.remove(player.getUniqueId());
+        }
     }
 }

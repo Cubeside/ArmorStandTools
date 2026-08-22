@@ -17,6 +17,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.PlayerLeashEntityEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -51,6 +52,7 @@ public class ArmorStandListener implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         plugin.stopEditing(event.getPlayer(), true);
+        plugin.setHasPossiblyActiveLeashes(event.getPlayer(), false);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -77,20 +79,25 @@ public class ArmorStandListener implements Listener {
     }
 
     private boolean handleLeashes(Player player, ArmorStand armorStand, EquipmentSlot hand) {
-        List<Leashable> currentlyLeashed = getNearbyLeashedEntities(player);
-        if (!currentlyLeashed.isEmpty()) {
-            if (!new PlayerStartEditingArmorStandEvent(player, armorStand).callEvent()) {
-                return false;
-            }
-            for (Leashable entity : currentlyLeashed) {
-                double maxDistance = entity.getType() == EntityType.HAPPY_GHAST ? 16 : 12;
-                if (entity.getBoundingBox().getCenter().distanceSquared(armorStand.getBoundingBox().getCenter()) > maxDistance * maxDistance) {
-                    continue;
+        if (plugin.hasPossiblyActiveLeashes(player)) {
+            List<Leashable> currentlyLeashed = getNearbyLeashedEntities(player);
+            if (!currentlyLeashed.isEmpty()) {
+                if (!new PlayerStartEditingArmorStandEvent(player, armorStand).callEvent()) {
+                    return false;
                 }
-
-                entity.setLeashHolder(armorStand);
+                for (Leashable entity : currentlyLeashed) {
+                    double maxDistance = entity.getType() == EntityType.HAPPY_GHAST ? 16 : 12;
+                    if (entity.getBoundingBox().getCenter().distanceSquared(armorStand.getBoundingBox().getCenter()) > maxDistance * maxDistance) {
+                        continue;
+                    }
+                    if (new PlayerLeashEntityEvent(entity, armorStand, player, hand).callEvent()) {
+                        entity.setLeashHolder(armorStand);
+                    }
+                }
+                return true;
+            } else {
+                plugin.setHasPossiblyActiveLeashes(player, false);
             }
-            return true;
         }
         PlayerInventory inventory = player.getInventory();
         ItemStack item = hand == EquipmentSlot.HAND ? inventory.getItemInMainHand() : inventory.getItemInOffHand();
@@ -252,5 +259,10 @@ public class ArmorStandListener implements Listener {
         if (damager instanceof Player && onPlayerInteract((Player) damager)) {
             event.setCancelled(true);
         }
+    }
+
+    @EventHandler
+    public void onPlayerLeashEntity(PlayerLeashEntityEvent event) {
+        plugin.setHasPossiblyActiveLeashes(event.getPlayer(), true);
     }
 }
